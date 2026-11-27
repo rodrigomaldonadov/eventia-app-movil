@@ -45,7 +45,7 @@ export default function RegisterScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const [validationNotice, setValidationNotice] = useState(false);
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<any>(null);
   const sectionY = useRef<{ personal?: number; account?: number }>({});
 
   const scrollToFirstError = () => {

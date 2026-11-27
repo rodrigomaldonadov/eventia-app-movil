@@ -16,7 +16,7 @@ function TabButton({ children, isFocused, ...props }: TabTriggerSlotProps) {
   const theme = useTheme();
   return (
     <Pressable
-      {...props}
+      {...(props as any)}
       style={[styles.tabButton, isFocused && { backgroundColor: theme.backgroundElement }]}>
       <ThemedText type="smallBold" themeColor={isFocused ? 'text' : 'textSecondary'}>
         {children}

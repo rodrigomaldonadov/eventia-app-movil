@@ -256,20 +256,6 @@ export default function ForgotPasswordScreen() {
                     />
                   </View>
 
-                  <View
-                    style={[
-                      styles.securityInfo,
-                      {
-                        backgroundColor: isDark ? 'rgba(79, 70, 229, 0.12)' : '#EEF2FF',
-                        borderColor: isDark ? 'rgba(79, 70, 229, 0.3)' : '#C7D2FE',
-                      },
-                    ]}>
-                    <Ionicons name="mail-outline" size={16} color={PRIMARY} />
-                    <Text style={[styles.securityText, { color: isDark ? '#C7D2FE' : '#3730A3' }]}>
-                      El código OTP se enviará mediante la API REST de Gmail (puerto HTTPS 443).
-                    </Text>
-                  </View>
-
                   {error ? (
                     <Text style={styles.error} accessibilityRole="alert">
                       {error}
@@ -296,22 +282,6 @@ export default function ForgotPasswordScreen() {
               {/* PASO 2: Ingreso de código OTP y nueva contraseña */}
               {step === 'OTP' && (
                 <View style={styles.form}>
-                  {infoMessage ? (
-                    <View
-                      style={[
-                        styles.noticeBox,
-                        {
-                          backgroundColor: isDark ? '#1E293B' : '#F0FDF4',
-                          borderColor: isDark ? '#334155' : '#BBF7D0',
-                        },
-                      ]}>
-                      <Ionicons name="information-circle-outline" size={16} color="#16A34A" />
-                      <Text style={[styles.noticeText, { color: isDark ? '#86EFAC' : '#15803D' }]}>
-                        {infoMessage}
-                      </Text>
-                    </View>
-                  ) : null}
-
                   {/* Campo de Código OTP */}
                   <View style={styles.fieldGroup}>
                     <View style={styles.fieldHeaderRow}>

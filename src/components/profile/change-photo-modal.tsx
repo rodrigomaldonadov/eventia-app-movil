@@ -96,50 +96,45 @@ export function ModalCambiarFotoPerfil({
       setCargandoImagen(true);
 
       if (Platform.OS !== 'web') {
-        // 1. Verificar estado actual de permisos
-        const permisoActual = await ImagePicker.getCameraPermissionsAsync();
-        let concedido = permisoActual.granted;
+        // 1. Consultar estado fresco de permisos de cámara
+        let estado = await ImagePicker.getCameraPermissionsAsync();
 
-        if (!concedido) {
-          // Si el sistema permite volver a solicitar el permiso de cámara
-          if (permisoActual.canAskAgain) {
-            const respuestaSolicitud = await ImagePicker.requestCameraPermissionsAsync();
-            concedido = respuestaSolicitud.granted;
-          }
+        // Si no está concedido pero se puede pedir al usuario
+        if (!estado.granted && estado.canAskAgain) {
+          estado = await ImagePicker.requestCameraPermissionsAsync();
+        }
 
-          // Si el usuario denegó o está permanentemente bloqueado
-          if (!concedido) {
-            setPermisoCamaraDenegado(true);
-            setErrorCarga('Se requiere permiso para acceder a la cámara y tomar tu foto.');
-            setCargandoImagen(false);
+        // Si sigue sin estar concedido
+        if (!estado.granted) {
+          setPermisoCamaraDenegado(true);
+          setErrorCarga('Se requiere permiso de cámara para tomar tu foto.');
+          setCargandoImagen(false);
 
-            Alert.alert(
-              'Permiso de Cámara Requerido',
-              'Eventia necesita acceso a la cámara para tomar tu nueva foto de perfil. Puedes habilitar el permiso directamente en los Ajustes del dispositivo.',
-              [
-                { text: 'Cancelar', style: 'cancel' },
-                {
-                  text: 'Abrir Ajustes',
-                  onPress: () => {
-                    Linking.openSettings().catch(() => {});
-                  },
+          Alert.alert(
+            'Permiso de Cámara Requerido',
+            'Para tomar la foto, asegúrate de activar el permiso en: Ajustes del dispositivo > Aplicaciones > Expo Go > Permisos > Cámara (Permitir).',
+            [
+              { text: 'Cancelar', style: 'cancel' },
+              {
+                text: 'Abrir Ajustes',
+                onPress: () => {
+                  Linking.openSettings().catch(() => {});
                 },
-              ]
-            );
-            return;
-          }
+              },
+            ]
+          );
+          return;
         }
       }
 
       setPermisoCamaraDenegado(false);
 
-      // 2. Disparar cámara con configuración optimizada para retrato/perfil
+      // 2. Disparar cámara con configuración cuadrada 1:1 para avatar
       const resultado = await ImagePicker.launchCameraAsync({
         mediaTypes: ['images'],
         allowsEditing: true,
         aspect: [1, 1],
         quality: 0.85,
-        cameraType: ImagePicker.CameraType.front,
       });
 
       if (!resultado.canceled && resultado.assets && resultado.assets.length > 0) {
@@ -151,7 +146,7 @@ export function ModalCambiarFotoPerfil({
       setErrorCarga(
         Platform.OS === 'web'
           ? 'No se pudo acceder a la cámara en el navegador. Verifica los permisos de tu navegador.'
-          : 'No se pudo tomar la foto con la cámara.'
+          : 'No se pudo abrir la cámara: ' + (error?.message || 'Error desconocido')
       );
     } finally {
       setCargandoImagen(false);
