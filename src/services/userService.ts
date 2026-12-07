@@ -1,48 +1,69 @@
 import api from './api';
-import type {
-  UserResponseDto,
-  UserUpdateRequestDto,
-  UserPasswordChangeDto,
-} from '@/types/user.types';
+import { getAllUsers, toggleUserStatus as localToggleStatus, type StoredUserPublic } from './user-storage';
 
-/**
- * Servicio de usuario autenticado (Integrante 3 · RF-03).
- * Endpoints: GET/PATCH /api/users/me, PUT /api/users/me/password
- */
+const isBackendConfigured = Boolean(process.env.EXPO_PUBLIC_API_URL);
+
+export interface AdminUserItem {
+  id: string | number;
+  fullName?: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+  documentType: string;
+  documentNumber: string;
+  phoneNumber?: string;
+  role: 'ADMIN' | 'CLIENT' | string;
+  status: 'ACTIVE' | 'INACTIVE';
+  createdAt?: string;
+}
+
 export const userService = {
   /**
-   * Obtiene el perfil completo del usuario autenticado.
-   * Endpoint: GET /api/users/me
+   * Obtiene la lista completa de usuarios desde MySQL / Spring Boot.
    */
-  async getMyProfile(): Promise<UserResponseDto> {
-    const response = await api.get<UserResponseDto>('/api/users/me');
-    return response.data;
+  async getUsers(): Promise<AdminUserItem[]> {
+    if (isBackendConfigured) {
+      try {
+        const response = await api.get<AdminUserItem[]>('/admin/users');
+        if (Array.isArray(response.data)) {
+          return response.data;
+        }
+      } catch (e) {
+        console.warn('[userService.getUsers] Error consultando backend, usando fallback local:', e);
+      }
+    }
+    const local = await getAllUsers();
+    return local.map((u) => ({
+      ...u,
+      fullName: `${u.firstName} ${u.lastName}`,
+    }));
   },
 
   /**
-   * Actualiza el perfil del usuario autenticado.
-   * Endpoint: PATCH /api/users/me
+   * Activa o inactiva un usuario en la base de datos MySQL.
    */
-  async updateProfile(data: UserUpdateRequestDto): Promise<UserResponseDto> {
-    const response = await api.patch<UserResponseDto>('/api/users/me', data);
-    return response.data;
-  },
+  async updateUserStatus(id: string | number, active: boolean): Promise<AdminUserItem> {
+    if (isBackendConfigured) {
+      try {
+        const response = await api.put<AdminUserItem>(`/admin/users/${id}/status`, {
+          active,
+          status: active ? 'ACTIVE' : 'INACTIVE',
+        });
+        if (response.data) {
+          return response.data;
+        }
+      } catch (e) {
+        console.warn('[userService.updateUserStatus] Error en backend, actualizando local:', e);
+      }
+    }
 
-  /**
-   * Cambia la contraseña del usuario autenticado.
-   * Endpoint: PUT /api/users/me/password
-   */
-  async changePassword(data: UserPasswordChangeDto): Promise<void> {
-    await api.put('/api/users/me/password', data);
-  },
-
-  /**
-   * Desactiva lógicamente la cuenta del usuario autenticado.
-   * Endpoint: PATCH /api/users/me/deactivate
-   */
-  async deactivateAccount(): Promise<void> {
-    await api.patch('/api/users/me/deactivate');
+    const localUpdated = await localToggleStatus(String(id), active ? 'ACTIVE' : 'INACTIVE');
+    return {
+      ...localUpdated,
+      fullName: `${localUpdated.firstName} ${localUpdated.lastName}`,
+    };
   },
 };
 
 export default userService;
+

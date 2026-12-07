@@ -1,5 +1,5 @@
 import api from './api';
-import { getEventById as getMockEventById, EVENTS } from '@/data/events';
+import { eventStorage } from './eventStorage';
 import type {
   EventDetailResponse,
   EventItem,
@@ -8,131 +8,56 @@ import type {
   ValidateTicketsPayload,
   ValidateTicketsResponse,
 } from '@/types/event.types';
-import {
-  EventDetailBackendDto,
-  EventSummaryBackendDto,
-  mapDetailToEventItem,
-  mapSummaryToEventItem,
-} from '@/utils/eventMapper';
 
 // Comprueba si se ha configurado la URL del backend
 const isBackendConfigured = Boolean(process.env.EXPO_PUBLIC_API_URL);
 
 /**
- * Página genérica devuelta por el backend (Spring Data Page).
- */
-interface BackendPage<T> {
-  content: T[];
-  totalElements: number;
-  totalPages: number;
-  size: number;
-  number: number;
-}
-
-/**
- * Filtros soportados por GET /api/events (Integrante 4 · backend):
- * q, categoryId, dateFrom, dateTo, city.
- */
-export interface EventFilters {
-  q?: string;
-  categoryId?: string | number;
-  dateFrom?: string; // YYYY-MM-DD
-  dateTo?: string; // YYYY-MM-DD
-  city?: string;
-  page?: number;
-  size?: number;
-}
-
-/**
  * Servicio para consultar eventos y validar disponibilidad de entradas.
- * Conecta con el backend real cuando EXPO_PUBLIC_API_URL está definida;
- * de lo contrario, usa los datos locales de la aplicación.
+ * Si hay un backend configurado, realiza las peticiones HTTP;
+ * de lo contrario, responde usando la persistencia reactiva en AsyncStorage (eventStorage).
  */
 export const eventService = {
   /**
-   * Obtiene la lista general de eventos.
-   * Endpoint: GET /api/events (con filtros opcionales)
-   * Convierte Page<EventSummaryResponseDto> -> EventItem[]
+   * Obtiene la lista general de eventos (con filtrado opcional por categoría o búsqueda).
    */
-  async getEvents(filters?: EventFilters): Promise<EventItem[]> {
+  async getEvents(params?: { category?: string; search?: string }): Promise<EventItem[]> {
     if (!isBackendConfigured) {
-      return EVENTS;
+      return eventStorage.getEvents(params);
     }
 
     try {
-      const params: Record<string, string | number | boolean> = {};
-      if (filters?.q) params.q = filters.q;
-      if (filters?.categoryId !== undefined) params.categoryId = filters.categoryId;
-      if (filters?.dateFrom) params.dateFrom = filters.dateFrom;
-      if (filters?.dateTo) params.dateTo = filters.dateTo;
-      if (filters?.city) params.city = filters.city;
-      if (filters?.page !== undefined) params.page = filters.page;
-      if (filters?.size !== undefined) params.size = filters.size;
-
-      const response = await api.get<BackendPage<EventSummaryBackendDto>>('/events', {
-        params,
-      });
-
-      const page = response.data as BackendPage<EventSummaryBackendDto>;
-      return (page.content ?? []).map(mapSummaryToEventItem);
+      const response = await api.get<EventListResponse | EventItem[]>('/events', { params });
+      if (Array.isArray(response.data)) {
+        return response.data;
+      }
+      return response.data.data ?? eventStorage.getEvents(params);
     } catch {
-      return EVENTS;
+      return eventStorage.getEvents(params);
     }
   },
 
   /**
    * Obtiene el detalle de un evento por su ID.
-   * Endpoint: GET /api/events/:id
    */
   async getEventById(id: string): Promise<EventItem | null> {
     if (!isBackendConfigured) {
-      return getMockEventById(id) ?? null;
+      return eventStorage.getEventById(id);
     }
 
     try {
-      const response = await api.get<EventDetailBackendDto>(`/events/${id}`);
-      return mapDetailToEventItem(response.data);
+      const response = await api.get<EventDetailResponse | EventItem>(`/events/${id}`);
+      if ('data' in response.data && response.data.data) {
+        return response.data.data;
+      }
+      return (response.data as EventItem) ?? null;
     } catch {
-      return getMockEventById(id) ?? null;
+      return eventStorage.getEventById(id);
     }
-  },
-
-  /**
-   * Obtiene los eventos del organizador autenticado.
-   * Endpoint: GET /api/events/organizer
-   */
-  async getMyEvents(includeInactive = false): Promise<EventItem[]> {
-    if (!isBackendConfigured) {
-      return EVENTS.filter((e) => e.organizer === 'organizador');
-    }
-
-    try {
-      const response = await api.get<BackendPage<EventSummaryBackendDto>>('/events/organizer', {
-        params: { includeInactive },
-      });
-
-      const page = response.data as BackendPage<EventSummaryBackendDto>;
-      return (page.content ?? []).map(mapSummaryToEventItem);
-    } catch {
-      return [];
-    }
-  },
-
-  /**
-   * Activa o desactiva un evento del organizador (borrado lógico).
-   * Endpoint: PATCH /api/events/{id}/active
-   */
-  async toggleEventActive(eventId: string | number, active: boolean): Promise<void> {
-    if (!isBackendConfigured) return;
-
-    await api.patch(`/events/${eventId}/active`, null, {
-      params: { active },
-    });
   },
 
   /**
    * Consulta el stock disponible de un tipo de entrada.
-   * Endpoint: GET /api/events/:eventId/tickets/:ticketId/availability
    */
   async checkTicketAvailability(
     eventId: string,
@@ -149,7 +74,7 @@ export const eventService = {
       }
     }
 
-    const event = getMockEventById(eventId);
+    const event = await eventStorage.getEventById(eventId);
     const ticket = event?.tickets.find((t) => t.id === ticketId);
     const available = ticket?.available ?? 0;
 
@@ -162,7 +87,6 @@ export const eventService = {
 
   /**
    * Valida la cantidad de entradas seleccionadas frente al stock disponible.
-   * Endpoint: POST /api/events/:eventId/validate-tickets
    */
   async validateTickets(payload: ValidateTicketsPayload): Promise<ValidateTicketsResponse> {
     if (isBackendConfigured) {
@@ -171,13 +95,15 @@ export const eventService = {
           `/events/${payload.eventId}/validate-tickets`,
           payload,
         );
-        return response.data;
-      } catch {
-        // Continúa con la validación local si el backend no responde
+        if (response.data) {
+          return response.data;
+        }
+      } catch (err) {
+        console.warn('[validateTickets] Error validando en backend, probando con datos locales/cacheados:', err);
       }
     }
 
-    const event = getMockEventById(payload.eventId);
+    const event = (await this.getEventById(payload.eventId)) ?? (await eventStorage.getEventById(payload.eventId));
     if (!event) {
       return {
         valid: false,
@@ -213,6 +139,108 @@ export const eventService = {
       totalTickets,
       message: 'Entradas validadas correctamente.',
     };
+  },
+
+  // Funciones CRUD para Administrador conectadas a MySQL / Spring Boot
+  async createEvent(eventData: Omit<EventItem, 'id'>): Promise<EventItem> {
+    if (isBackendConfigured) {
+      try {
+        const mappedTickets = eventData.tickets?.map((t) => ({
+          name: t.name,
+          price: Number(t.price) || 0,
+          available: Number(t.available) || 0,
+          totalCapacity: Number(t.available) || 0,
+          availableCapacity: Number(t.available) || 0,
+          zone: t.name,
+        }));
+        const payload = {
+          title: eventData.title,
+          description: eventData.description,
+          date: eventData.date,
+          time: eventData.time,
+          venue: eventData.venue,
+          location: eventData.venue,
+          category: eventData.category,
+          categoryName: eventData.category,
+          imageUrl: eventData.imageUrl,
+          bannerUrl: eventData.imageUrl,
+          tickets: mappedTickets,
+          ticketTypes: mappedTickets,
+        };
+        const response = await api.post<EventItem>('/events', payload);
+        try {
+          await eventStorage.createEvent(eventData);
+        } catch {}
+        return response.data;
+      } catch (e) {
+        console.warn('[eventService.createEvent] Error enviando al backend, usando local fallback:', e);
+      }
+    }
+    return eventStorage.createEvent(eventData);
+  },
+
+  async updateEvent(id: string, updates: Partial<EventItem>): Promise<EventItem> {
+    if (isBackendConfigured) {
+      try {
+        const mappedTickets = updates.tickets?.map((t) => ({
+          name: t.name,
+          price: Number(t.price) || 0,
+          available: Number(t.available) || 0,
+          totalCapacity: Number(t.available) || 0,
+          availableCapacity: Number(t.available) || 0,
+          zone: t.name,
+        }));
+        const payload = {
+          title: updates.title,
+          description: updates.description,
+          date: updates.date,
+          time: updates.time,
+          venue: updates.venue,
+          location: updates.venue,
+          category: updates.category,
+          categoryName: updates.category,
+          imageUrl: updates.imageUrl,
+          bannerUrl: updates.imageUrl,
+          tickets: mappedTickets,
+          ticketTypes: mappedTickets,
+        };
+        const response = await api.put<EventItem>(`/events/${id}`, payload);
+        try {
+          await eventStorage.updateEvent(id, updates);
+        } catch {}
+        return response.data;
+      } catch (e) {
+        console.warn('[eventService.updateEvent] Error enviando al backend, usando local fallback:', e);
+      }
+    }
+    return eventStorage.updateEvent(id, updates);
+  },
+
+  async deleteEvent(id: string): Promise<boolean> {
+    if (isBackendConfigured) {
+      try {
+        await api.delete(`/events/${id}`);
+      } catch (e) {
+        console.warn('[eventService.deleteEvent] Error en backend, eliminando local:', e);
+      }
+    }
+    return eventStorage.deleteEvent(id);
+  },
+
+  decrementBatchStock: eventStorage.decrementBatchStock.bind(eventStorage),
+
+  async getDashboardMetrics(): Promise<any> {
+    if (isBackendConfigured) {
+      try {
+        const response = await api.get('/admin/dashboard');
+        if (response.data) {
+          return response.data;
+        }
+      } catch (e) {
+        console.warn('[eventService.getDashboardMetrics] Error obteniendo de backend, usando local:', e);
+      }
+    }
+    return eventStorage.getDashboardMetrics();
   },
 };
 

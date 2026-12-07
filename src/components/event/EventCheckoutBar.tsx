@@ -1,28 +1,23 @@
-import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { formatPricePEN } from '@/data/events';
 import { useTheme } from '@/hooks/use-theme';
 import { useEventiaTheme } from '@/hooks/use-eventia-theme';
 
 interface EventCheckoutBarProps {
   totalTickets: number;
   subtotal: number;
-  isSubmitting?: boolean;
   onContinue: () => void;
-}
-
-function formatPricePEN(value: number): string {
-  return `S/ ${Number(value ?? 0).toFixed(2)}`;
 }
 
 export function EventCheckoutBar({
   totalTickets,
   subtotal,
-  isSubmitting = false,
   onContinue,
 }: EventCheckoutBarProps) {
   const theme = useTheme();
   const eventia = useEventiaTheme();
-  const isDisabled = totalTickets === 0 || isSubmitting;
+  const isDisabled = totalTickets === 0;
 
   return (
     <View
@@ -54,13 +49,9 @@ export function EventCheckoutBar({
           styles.button,
           { backgroundColor: isDisabled ? '#94A3B8' : eventia.primaryContainer },
         ]}>
-        {isSubmitting ? (
-          <ActivityIndicator size="small" color="#FFFFFF" />
-        ) : (
-          <Ionicons name="cart" size={18} color="#FFFFFF" />
-        )}
+        <Ionicons name="cart" size={18} color="#FFFFFF" />
         <Text style={styles.buttonText}>
-          {isSubmitting ? 'Validando stock...' : 'Agregar al Carrito'}
+          Agregar al Carrito
         </Text>
       </TouchableOpacity>
     </View>

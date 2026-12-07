@@ -4,76 +4,53 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 /**
  * Android network configuration:
- * - In Android Emulator: '10.0.2.2' points to the development machine's localhost.
- * - On a Physical Android Device: Replace with your machine's local Wi-Fi IP (e.g., '192.168.1.50:3000').
+ * - In Android Emulator: '10.0.2.2:8080' points to the development machine's localhost.
+ * - On a Physical Android Device: Replace with your machine's local Wi-Fi IP (e.g., '192.168.1.50:8080').
  * - For Production: Define EXPO_PUBLIC_API_URL in a .env file.
  */
 const getBaseUrl = (): string => {
-  if (process.env.EXPO_PUBLIC_API_URL) {
-    return process.env.EXPO_PUBLIC_API_URL;
+  let url = process.env.EXPO_PUBLIC_API_URL;
+  if (!url) {
+    url = Platform.OS === 'android' ? 'http://10.0.2.2:8080' : 'http://localhost:8080';
   }
-
-  if (Platform.OS === 'android') {
-    return 'http://10.0.2.2:8080/api';
+  if (Platform.OS === 'android' && url.includes('localhost')) {
+    return url.replace('localhost', '10.0.2.2');
   }
-
-  return 'http://localhost:8080/api';
+  return url;
 };
 
 export const api = axios.create({
   baseURL: getBaseUrl(),
-  timeout: 10000,
+  timeout: 30000, // 30s para soportar arranque en frío de Render si el contenedor estaba inactivo
   headers: {
     'Content-Type': 'application/json',
     Accept: 'application/json',
   },
 });
 
-const SESSION_KEY = '@eventia_session_v1';
-
-/**
- * Recupera el token JWT de la sesión almacenada (AsyncStorage hoy; SecureStore por el Integrante 1).
- */
-async function getStoredToken(): Promise<string | null> {
-  try {
-    const raw = await AsyncStorage.getItem(SESSION_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    return parsed?.token ?? null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Request interceptor: attaches Authorization: Bearer <token> on every request.
- */
+// Request interceptor con inyección automática de JWT
 api.interceptors.request.use(
   async (config) => {
-    const token = await getStoredToken();
-    if (token) {
-      config.headers.Authorization = `Bearer ${token}`;
+    try {
+      const session = await AsyncStorage.getItem('@eventia_session_v1');
+      if (session) {
+        const parsed = JSON.parse(session);
+        if (parsed?.token) {
+          config.headers.Authorization = `Bearer ${parsed.token}`;
+        }
+      }
+    } catch {
+      // Ignorar fallo de lectura de sesión
     }
     return config;
   },
   (error) => Promise.reject(error)
 );
 
-/**
- * Response interceptor: handles 401 by clearing the session and signalling auth failure.
- */
+// Response interceptor
 api.interceptors.response.use(
   (response) => response,
-  async (error) => {
-    if (error.response && error.response.status === 401) {
-      try {
-        await AsyncStorage.removeItem(SESSION_KEY);
-      } catch { }
-      // Dispatch a custom event so listeners (AuthProvider / layout guards) can react.
-      if (typeof window !== 'undefined' && window.dispatchEvent) {
-        window.dispatchEvent(new CustomEvent('eventia:auth:401'));
-      }
-    }
+  (error) => {
     if (error.response) {
       console.warn('[API Error]:', error.response.status, error.response.data);
     } else if (error.request) {

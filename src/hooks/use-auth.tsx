@@ -2,6 +2,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Crypto from 'expo-crypto';
 import React, { createContext, useContext, useEffect, useState } from 'react';
 
+export type UserRole = 'CLIENT' | 'ADMIN';
+export type UserStatus = 'ACTIVE' | 'INACTIVE';
+
 /**
  * Preferencias configurables por el usuario dentro de su perfil.
  */
@@ -12,20 +15,16 @@ export interface UserPreferences {
 }
 
 /**
- * Rol del usuario. Internamente el backend usa USER/ORGANIZER;
- * la app los muestra como Cliente/Organizador.
- */
-export type UserRole = 'USER' | 'ORGANIZER';
-
-/**
  * Estructura del usuario autenticado en la aplicación.
  */
 export interface User {
   id?: string;
   fullName: string;
   email: string;
-  role?: UserRole;
+  role: UserRole;
+  status?: UserStatus;
   avatarUrl?: string;
+  phoneNumber?: string;
   preferences?: UserPreferences;
 }
 
@@ -42,6 +41,7 @@ interface AuthContextType {
   token: string | null;
   isLoading: boolean;
   isAuthenticated: boolean;
+  isAdmin: boolean;
   login: (userData: User, token?: string, remember?: boolean) => Promise<void>;
   logout: () => Promise<void>;
   /** Función en español para actualizar los datos del usuario en la sesión */
@@ -62,8 +62,9 @@ function isSession(value: unknown): value is Session {
     typeof session.token === 'string' &&
     session.token.length > 0 &&
     !!session.user &&
-    typeof session.user.fullName === 'string' &&
-    typeof session.user.email === 'string'
+    typeof session.user === 'object' &&
+    typeof session.user.email === 'string' &&
+    session.user.email.length > 0
   );
 }
 
@@ -72,6 +73,7 @@ const AuthContext = createContext<AuthContextType>({
   token: null,
   isLoading: true,
   isAuthenticated: false,
+  isAdmin: false,
   login: async () => { },
   logout: async () => { },
   actualizarUsuario: async () => { },
@@ -90,6 +92,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (stored) {
           const parsed: unknown = JSON.parse(stored);
           if (isSession(parsed)) {
+            if (!parsed.user.fullName || !parsed.user.fullName.trim()) {
+              parsed.user.fullName = parsed.user.email.split('@')[0];
+            }
             if (active) setSession(parsed);
           } else {
             await AsyncStorage.removeItem(STORAGE_KEY);
@@ -165,6 +170,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         token: session?.token ?? null,
         isLoading,
         isAuthenticated: !!session,
+        isAdmin: session?.user?.role === 'ADMIN',
         login,
         logout,
         actualizarUsuario,

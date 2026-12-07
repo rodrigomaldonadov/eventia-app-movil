@@ -9,14 +9,10 @@ interface ReservationTimerProps {
 }
 
 export const ReservationTimer: React.FC<ReservationTimerProps> = ({
-  initialMinutes = 15,
+  initialMinutes = 10,
   onExpire,
 }) => {
   const [secondsLeft, setSecondsLeft] = useState(initialMinutes * 60);
-
-  useEffect(() => {
-    setSecondsLeft(initialMinutes * 60);
-  }, [initialMinutes]);
 
   useEffect(() => {
     if (secondsLeft <= 0) {

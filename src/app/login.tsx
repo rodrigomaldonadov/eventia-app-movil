@@ -17,6 +17,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/hooks/use-auth';
+import api from '@/services/api';
 import { verifyCredentials } from '@/services/user-storage';
 import { normalizeEmail, validateEmail, validatePassword } from '@/utils/auth-validation';
 import { useColorScheme } from 'react-native';
@@ -52,15 +53,59 @@ export default function LoginScreen() {
     setErrors({});
     setSubmitting(true);
     try {
+      // 1. Intentar autenticar contra el backend Spring Boot
+      try {
+        const response = await api.post('/auth/login', { email: email.trim().toLowerCase(), password });
+        if (response.data && response.data.success && response.data.user) {
+          const u = response.data.user;
+          await login(
+            {
+              id: String(u.id),
+              fullName: u.fullName || `${u.firstName || ''} ${u.lastName || ''}`.trim(),
+              email: u.email,
+              role: (u.role === 'ADMIN' ? 'ADMIN' : 'CLIENT'),
+              status: (u.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE'),
+              phoneNumber: u.phoneNumber,
+            },
+            response.data.token,
+            remember
+          );
+          if (returnUrl) {
+            router.replace(returnUrl as never);
+          } else {
+            router.replace('/');
+          }
+          return;
+        }
+      } catch (backendError: any) {
+        if (backendError?.response?.data?.message) {
+          // Si el backend devolvió un mensaje específico de credenciales incorrectas o inactiva
+          const msg = backendError.response.data.message;
+          if (backendError.response.status === 401) {
+            setErrors({ form: msg || 'Correo o contraseña incorrectos. Intenta de nuevo.' });
+            return;
+          }
+        }
+        // Si fue error de red/servidor apagado, continuará al fallback local
+      }
+
+      // 2. Fallback local si el backend no respondió
       const account = await verifyCredentials(email, password);
       if (!account) {
         setErrors({ form: 'Correo o contraseña incorrectos. Intenta de nuevo.' });
+        return;
+      }
+      if (account.status === 'INACTIVE') {
+        setErrors({ form: 'Esta cuenta está desactivada. Contacta al administrador para su restauración.' });
         return;
       }
       await login({
         id: account.id,
         fullName: `${account.firstName} ${account.lastName}`.trim(),
         email: account.email,
+        role: account.role || 'CLIENT',
+        status: account.status || 'ACTIVE',
+        phoneNumber: account.phoneNumber,
       }, undefined, remember);
       if (returnUrl) {
         router.replace(returnUrl as never);
