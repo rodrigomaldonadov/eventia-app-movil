@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Alert,
   ScrollView,
@@ -23,6 +23,7 @@ import { PaymentProcessingModal } from '@/features/payments/components/PaymentPr
 import { paymentService } from '@/features/payments/services/paymentService';
 import { orderService } from '@/features/orders/services/orderService';
 import { eventService } from '@/services/eventService';
+import { usePurchaseNotification } from '@/features/notifications/PurchaseNotificationContext';
 import type {
   PaymentGatewayType,
   PaymentTransactionRequest,
@@ -34,6 +35,8 @@ export default function PaymentScreen() {
   const theme = useTheme();
   const { user } = useAuth();
   const { items, subtotal, igv, total, totalTickets, clearCart } = useCart();
+  const { preparePurchaseNotification, showPendingNotification } = usePurchaseNotification();
+  const hasCompletedPurchaseRef = useRef(false);
 
   const [selectedGateway, setSelectedGateway] = useState<PaymentGatewayType>('card');
   const [cardNumber, setCardNumber] = useState('4000 0000 0000 0000');
@@ -76,6 +79,8 @@ export default function PaymentScreen() {
   };
 
   const executeTransaction = async () => {
+    if (isProcessing || hasCompletedPurchaseRef.current) return;
+
     if (items.length === 0 || total <= 0) {
       Alert.alert(
         'Carrito vacío',
@@ -134,7 +139,7 @@ export default function PaymentScreen() {
       const res = await paymentService.processPayment(request);
 
       if (res.status === 'approved') {
-        await orderService.createOrder({
+        const createdOrder = await orderService.createOrder({
           items,
           subtotal,
           igv,
@@ -148,6 +153,10 @@ export default function PaymentScreen() {
           paymentStatus: 'PAID',
           paymentApproved: true,
         });
+
+        hasCompletedPurchaseRef.current = true;
+        clearCart();
+        await preparePurchaseNotification(createdOrder);
 
         // Actualizar caché local si existiera (el stock oficial ya fue descontado en MySQL por POST /orders)
         try {
@@ -184,8 +193,17 @@ export default function PaymentScreen() {
 
   const handleSuccessRedirect = () => {
     setIsModalVisible(false);
-    clearCart();
     router.replace('/(tabs)/tickets');
+    showPendingNotification();
+  };
+
+  const handleModalClose = () => {
+    if (isProcessing) return;
+    setIsModalVisible(false);
+    if (hasCompletedPurchaseRef.current) {
+      router.replace('/(tabs)/tickets');
+      showPendingNotification();
+    }
   };
 
   return (
@@ -310,8 +328,9 @@ export default function PaymentScreen() {
           {/* Botón de Confirmación y Pago */}
           <TouchableOpacity
             activeOpacity={0.8}
+            disabled={isProcessing}
             onPress={executeTransaction}
-            style={styles.payButton}>
+            style={[styles.payButton, isProcessing && { opacity: 0.6 }]}>
             <Ionicons name="lock-closed" size={18} color="#FFFFFF" />
             <Text style={styles.payButtonText}>
               Pagar {formatPricePEN(total || 0)} con Culqi
@@ -334,7 +353,7 @@ export default function PaymentScreen() {
         result={transactionResult}
         onSuccess={handleSuccessRedirect}
         onRetry={executeTransaction}
-        onClose={() => setIsModalVisible(false)}
+        onClose={handleModalClose}
       />
     </SafeAreaView>
   );
