@@ -87,7 +87,7 @@ export const OrdersHistoryList: React.FC<OrdersHistoryListProps> = ({
             <View style={styles.cardFooter}>
               <View>
                 <Text style={styles.footerLabel}>Método</Text>
-                <Text style={styles.footerMethodText}>{order.paymentMethod}</Text>
+                <Text style={styles.footerMethodText}>{order.paymentMethod || 'No especificado'}</Text>
               </View>
 
               <View style={styles.footerTotalRight}>
