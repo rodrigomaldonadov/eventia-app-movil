@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   Pressable,
   ScrollView,
@@ -7,7 +8,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Stack, useRouter, useLocalSearchParams } from 'expo-router';
+import { Stack, useFocusEffect, useRouter, useLocalSearchParams } from 'expo-router';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -15,8 +16,8 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { useTheme } from '@/hooks/use-theme';
 import { useEventiaTheme } from '@/hooks/use-eventia-theme';
-import { MaxContentWidth, Spacing } from '@/constants/theme';
-import { CATEGORY_COVER, formatPricePEN, getEventById as getMockEventById } from '@/data/events';
+import { MaxContentWidth, Spacing, Eventia } from '@/constants/theme';
+import { CATEGORY_COVER } from '@/data/events';
 import { eventService } from '@/services/eventService';
 import type { EventItem, TicketType, ValidateTicketsPayload } from '@/types/event.types';
 import { useCart } from '@/hooks/use-cart';
@@ -42,17 +43,72 @@ export default function EventDetailScreen() {
     }
   };
 
-  // Obtiene el evento inmediatamente de los datos locales o vía API
-  const [event, setEvent] = useState<EventItem | null>(() => (id ? getMockEventById(id) ?? null : null));
+  // Carga siempre el evento real desde el backend para evitar IDs de tickets locales falsos
+  const [event, setEvent] = useState<EventItem | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [quantities, setQuantities] = useState<Record<string, number>>({});
 
-  useEffect(() => {
-    if (id) {
-      eventService.getEventById(id).then((data) => {
-        if (data) setEvent(data);
-      });
+  const fetchEvent = useCallback(async () => {
+    if (!id) {
+      setLoading(false);
+      return;
+    }
+    try {
+      setLoading(true);
+      setLoadError(null);
+      const data = await eventService.getEventById(id);
+      setEvent(data);
+    } catch (e: any) {
+      setLoadError(e?.message || 'No se pudo conectar con el servidor para cargar el evento.');
+    } finally {
+      setLoading(false);
     }
   }, [id]);
+
+  useFocusEffect(
+    useCallback(() => {
+      fetchEvent();
+    }, [fetchEvent]),
+  );
+
+  if (loading && !event) {
+    return (
+      <ThemedView style={styles.centerContainer}>
+        <Stack.Screen options={{ headerShown: false }} />
+        <SafeAreaView style={styles.notFoundContent}>
+          <ActivityIndicator size="large" color={Eventia.primary} />
+          <ThemedText themeColor="textSecondary" style={styles.centerText}>
+            Cargando información del evento...
+          </ThemedText>
+        </SafeAreaView>
+      </ThemedView>
+    );
+  }
+
+  if (loadError && !event) {
+    return (
+      <ThemedView style={styles.centerContainer}>
+        <Stack.Screen options={{ headerShown: false }} />
+        <SafeAreaView style={styles.notFoundContent}>
+          <Ionicons name="cloud-offline-outline" size={56} color="#EF4444" />
+          <ThemedText type="subtitle" style={styles.centerText}>
+            Error de conexión
+          </ThemedText>
+          <ThemedText themeColor="textSecondary" style={styles.centerText}>
+            {loadError}
+          </ThemedText>
+          <Pressable
+            onPress={fetchEvent}
+            style={[styles.backButton, { backgroundColor: eventia.primaryContainer }]}>
+            <ThemedText type="smallBold" style={styles.backButtonText}>
+              Reintentar
+            </ThemedText>
+          </Pressable>
+        </SafeAreaView>
+      </ThemedView>
+    );
+  }
 
   if (!event) {
     return (
@@ -138,18 +194,25 @@ export default function EventDetailScreen() {
       })),
     };
 
-    const result = await eventService.validateTickets(payload);
-    if (!result.valid) {
-      Alert.alert('Disponibilidad', result.message ?? 'No hay suficiente disponibilidad.');
-      return;
+    try {
+      const result = await eventService.validateTickets(payload);
+      if (!result.valid) {
+        Alert.alert('Disponibilidad', result.message ?? 'No hay suficiente disponibilidad.');
+        return;
+      }
+
+      // Agrega las entradas al carrito compartido directamente
+      addEventSelection(event, quantities);
+      setQuantities({});
+
+      // Redirige al carrito para continuar el flujo de compra
+      router.push('/cart' as never);
+    } catch (error: any) {
+      Alert.alert(
+        'Error de conexión',
+        error?.message || 'No se pudo validar el stock con el servidor. Verifica tu conexión.',
+      );
     }
-
-    // Agrega las entradas al carrito compartido directamente
-    addEventSelection(event, quantities);
-    setQuantities({});
-
-    // Redirige al carrito para continuar el flujo de compra
-    router.push('/cart' as never);
   };
 
   return (

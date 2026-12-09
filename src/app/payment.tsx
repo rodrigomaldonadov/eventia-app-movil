@@ -76,6 +76,14 @@ export default function PaymentScreen() {
   };
 
   const executeTransaction = async () => {
+    if (items.length === 0 || total <= 0) {
+      Alert.alert(
+        'Carrito vacío',
+        'No hay entradas seleccionadas para pagar. Agrega boletos desde el catálogo e intenta nuevamente.',
+      );
+      return;
+    }
+
     if (selectedGateway === 'card') {
       if (cardNumber.replace(/\s+/g, '').length < 16) {
         Alert.alert('Tarjeta Inválida', 'Por favor ingresa un número de tarjeta de 16 dígitos.');
@@ -101,7 +109,7 @@ export default function PaymentScreen() {
 
     const request: PaymentTransactionRequest = {
       orderId: `ORD-${Date.now().toString(36).toUpperCase()}`,
-      amount: total || 288,
+      amount: total,
       currency: 'PEN',
       gateway: selectedGateway,
       description: `Entradas (${totalTickets}) para ${eventTitle}`,
@@ -122,33 +130,56 @@ export default function PaymentScreen() {
       },
     };
 
-    const res = await paymentService.processPayment(request);
+    try {
+      const res = await paymentService.processPayment(request);
 
-    if (res.status === 'approved') {
-      await orderService.createOrder({
-        items,
-        subtotal: subtotal || (total ? Math.round((total / 1.18) * 100) / 100 : 244),
-        igv: igv || (total ? Math.round((total - total / 1.18) * 100) / 100 : 44),
-        total: total || 288,
-        buyerName: cardHolder,
-        buyerEmail: user?.email || 'comprador@eventia.io',
-        buyerDocument: '41.890.321-K',
-        paymentMethod: `Culqi (${request.card?.brand?.toUpperCase() || 'Tarjeta'})`,
-        authorizationCode: res.authorizationCode,
+      if (res.status === 'approved') {
+        await orderService.createOrder({
+          items,
+          subtotal,
+          igv,
+          total,
+          buyerName: cardHolder,
+          buyerEmail: user?.email || 'comprador@eventia.io',
+          buyerDocument: '41890321',
+          paymentMethod: `Culqi (${request.card?.brand?.toUpperCase() || 'Tarjeta'})`,
+          transactionId: res.transactionId,
+          authorizationCode: res.authorizationCode,
+          paymentStatus: 'PAID',
+          paymentApproved: true,
+        });
+
+        // Actualizar caché local si existiera (el stock oficial ya fue descontado en MySQL por POST /orders)
+        try {
+          await eventService.decrementBatchStock(
+            items.map((i) => ({
+              eventId: i.eventId,
+              ticketId: i.ticketId,
+              quantity: i.quantity,
+            })),
+          );
+        } catch {
+          // Ignorar fallo de caché local
+        }
+      }
+
+      setTransactionResult(res);
+    } catch (error: any) {
+      setTransactionResult({
+        transactionId: `ERR-${Date.now().toString(36).toUpperCase()}`,
+        orderId: request.orderId,
+        status: 'rejected',
+        statusDetail:
+          error?.message ||
+          'No se pudo completar la operación con el servidor. Verifica tu conexión e intenta nuevamente.',
+        gateway: request.gateway,
+        amount: request.amount,
+        currency: request.currency,
+        createdAt: new Date().toISOString(),
       });
-
-      // Descontar stock real en el almacenamiento reactivo de eventos
-      await eventService.decrementBatchStock(
-        items.map((i) => ({
-          eventId: i.eventId,
-          ticketId: i.ticketId,
-          quantity: i.quantity,
-        }))
-      );
+    } finally {
+      setIsProcessing(false);
     }
-
-    setIsProcessing(false);
-    setTransactionResult(res);
   };
 
   const handleSuccessRedirect = () => {

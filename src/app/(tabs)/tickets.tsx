@@ -24,13 +24,17 @@ export default function TicketsScreen() {
   const [activeTab, setActiveTab] = useState<OrderTabType>('upcoming');
   const [orders, setOrders] = useState<Order[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
 
   const loadOrders = useCallback(async () => {
     try {
+      setLoadError(null);
       const data = await orderService.getOrders(user?.email);
       setOrders(data);
+    } catch (e: any) {
+      setLoadError(e?.message || 'No se pudo conectar con el servidor para cargar tus entradas.');
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);
@@ -196,7 +200,26 @@ export default function TicketsScreen() {
           </View>
 
           {/* LISTADO DE EVENTOS COMPRADOS: Expandibles al seleccionarlos */}
-          {currentList.length > 0 ? (
+          {loadError ? (
+            <View style={[styles.emptyState, { backgroundColor: theme.backgroundElement, borderColor: theme.backgroundSelected }]}>
+              <View style={[styles.emptyIconCircle, { backgroundColor: theme.backgroundSelected }]}>
+                <Ionicons name="cloud-offline-outline" size={42} color="#EF4444" />
+              </View>
+              <Text style={[styles.emptyTitle, { color: theme.text }]}>
+                Error de conexión
+              </Text>
+              <Text style={[styles.emptySubtitle, { color: theme.textSecondary }]}>
+                {loadError}
+              </Text>
+              <TouchableOpacity
+                activeOpacity={0.8}
+                onPress={onRefresh}
+                style={styles.exploreBtn}>
+                <Ionicons name="refresh" size={16} color="#FFFFFF" />
+                <Text style={styles.exploreBtnText}>Reintentar</Text>
+              </TouchableOpacity>
+            </View>
+          ) : currentList.length > 0 ? (
             <View style={styles.ordersListContainer}>
               {currentList.map((order) => (
                 <PurchasedOrderCard
