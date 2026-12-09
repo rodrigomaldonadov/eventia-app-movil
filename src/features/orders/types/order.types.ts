@@ -31,6 +31,7 @@ export interface Order {
   buyerDocument?: string;
   qrCode: string;
   paymentMethod: string;
+  transactionId?: string;
   authorizationCode?: string;
   createdAt: string;
   isUpcoming: boolean;
@@ -45,5 +46,8 @@ export interface CreateOrderParams {
   buyerEmail: string;
   buyerDocument?: string;
   paymentMethod: string;
+  transactionId?: string;
   authorizationCode?: string;
+  paymentStatus?: string;
+  paymentApproved?: boolean;
 }

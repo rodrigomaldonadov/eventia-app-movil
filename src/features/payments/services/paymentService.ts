@@ -1,13 +1,56 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import * as Crypto from 'expo-crypto';
 import api from '@/services/api';
 import type {
   InstallmentOption,
   PaymentTransactionRequest,
   PaymentTransactionResponse,
+  TransactionStatus,
 } from '../types/payment.types';
 
 const TRANSACTIONS_STORAGE_KEY = '@eventia_transactions_v1';
+
+interface BackendPaymentResponse {
+  success?: boolean;
+  message?: string;
+  statusDetail?: string;
+  transactionId?: string;
+  authorizationCode?: string;
+  status?: string;
+  paymentStatus?: string;
+  gateway?: string;
+  amount?: number;
+  currency?: string;
+  installments?: number;
+  lastFourDigits?: string;
+  createdAt?: string;
+}
+
+/**
+ * Homologa los estados de pago devueltos por el backend (PAID/APPROVED/REJECTED/CANCELLED/PENDING)
+ * al contrato de estados del frontend ('approved' | 'rejected' | 'pending' | 'processing').
+ */
+export function normalizePaymentStatus(
+  rawStatus?: string,
+  rawPaymentStatus?: string,
+  success?: boolean,
+): TransactionStatus {
+  const candidate = (rawStatus || rawPaymentStatus || '').trim().toUpperCase();
+
+  if (candidate === 'APPROVED' || candidate === 'PAID') {
+    return 'approved';
+  }
+  if (candidate === 'REJECTED' || candidate === 'CANCELLED' || candidate === 'FAILED' || candidate === 'DECLINED') {
+    return 'rejected';
+  }
+  if (candidate === 'PENDING') {
+    return 'pending';
+  }
+  if (candidate === 'PROCESSING') {
+    return 'processing';
+  }
+
+  return success === true ? 'approved' : 'rejected';
+}
 
 export const paymentService = {
   /**
@@ -78,76 +121,88 @@ export const paymentService = {
   },
 
   /**
-   * Procesa la transacción a través de la API del backend o el sandbox controlado.
+   * Procesa el cobro contra el endpoint real del backend POST /payments/charge.
+   * No aprueba pagos localmente si falla la conexión con el backend.
    */
   async processPayment(request: PaymentTransactionRequest): Promise<PaymentTransactionResponse> {
-    try {
-      // Intentar procesar en backend si está configurado
-      const response = await api.post<PaymentTransactionResponse>('/payments/process', request);
-      if (response.data && response.data.status) {
-        await this.saveTransaction(response.data);
-        return response.data;
-      }
-    } catch {
-      // Si el backend no está disponible, continuar con la pasarela Sandbox simulada
-    }
-
-    // --- Simulación Sandbox Inteligente (Mercado Pago / Tarjetas / PayPal) ---
-    await new Promise((resolve) => setTimeout(resolve, 1800));
-
     const cleanCard = request.card?.cardNumber.replace(/\s+/g, '') || '';
-    const transactionId = `TXN-${Date.now().toString(36).toUpperCase()}-${Crypto.randomUUID().slice(0, 4).toUpperCase()}`;
-    const authCode = Math.floor(100000 + Math.random() * 900000).toString();
 
-    // Caso de prueba: Tarjeta rechazada por fondos insuficientes (termina en 0002)
-    if (cleanCard.endsWith('0002')) {
-      const rejectedResult: PaymentTransactionResponse = {
-        transactionId,
-        orderId: request.orderId,
-        status: 'rejected',
-        statusDetail: 'Fondos insuficientes en la cuenta del emisor.',
-        gateway: request.gateway,
-        amount: request.amount,
-        currency: request.currency,
-        createdAt: new Date().toISOString(),
-      };
-      await this.saveTransaction(rejectedResult);
-      return rejectedResult;
-    }
-
-    // Caso de prueba: Tarjeta expirada (termina en 0003)
-    if (cleanCard.endsWith('0003')) {
-      const expiredResult: PaymentTransactionResponse = {
-        transactionId,
-        orderId: request.orderId,
-        status: 'rejected',
-        statusDetail: 'La tarjeta ingresada ha expirado o los datos son inválidos.',
-        gateway: request.gateway,
-        amount: request.amount,
-        currency: request.currency,
-        createdAt: new Date().toISOString(),
-      };
-      await this.saveTransaction(expiredResult);
-      return expiredResult;
-    }
-
-    // Transacción aprobada por defecto
-    const approvedResult: PaymentTransactionResponse = {
-      transactionId,
-      orderId: request.orderId,
-      status: 'approved',
-      statusDetail: 'Transacción aprobada satisfactoriamente por la entidad bancaria.',
-      gateway: request.gateway,
+    const payload = {
       amount: request.amount,
       currency: request.currency,
-      authorizationCode: authCode,
-      createdAt: new Date().toISOString(),
+      email: request.payer.email,
+      cardNumber: cleanCard,
+      cvv: request.card?.cvv || '',
+      expirationMonth: request.card?.expiryMonth || '',
+      expirationYear: request.card?.expiryYear || '',
+      cardHolder: request.card?.cardHolder || request.payer.fullName,
       installments: request.card?.installments || 1,
-      lastFourDigits: cleanCard.slice(-4) || '8910',
+      orderReference: request.orderId,
+      gateway: request.gateway,
+      description: request.description,
     };
 
-    await this.saveTransaction(approvedResult);
-    return approvedResult;
+    try {
+      const response = await api.post<BackendPaymentResponse>('/payments/charge', payload);
+      const data = response.data;
+
+      if (!data) {
+        throw new Error('El servidor de pagos devolvió una respuesta vacía.');
+      }
+
+      const normalizedStatus = normalizePaymentStatus(data.status, data.paymentStatus, data.success);
+
+      const normalizedResponse: PaymentTransactionResponse = {
+        transactionId: data.transactionId || `TXN-${Date.now().toString(36).toUpperCase()}`,
+        orderId: request.orderId,
+        status: normalizedStatus,
+        statusDetail:
+          data.statusDetail ||
+          data.message ||
+          (normalizedStatus === 'approved'
+            ? 'Transacción aprobada satisfactoriamente.'
+            : 'La transacción fue rechazada por la pasarela de pago.'),
+        gateway: request.gateway,
+        amount: typeof data.amount === 'number' ? data.amount : request.amount,
+        currency: (data.currency as 'PEN' | 'USD') || request.currency,
+        authorizationCode: data.authorizationCode,
+        createdAt: data.createdAt || new Date().toISOString(),
+        installments: data.installments || request.card?.installments || 1,
+        lastFourDigits: data.lastFourDigits || cleanCard.slice(-4) || undefined,
+      };
+
+      await this.saveTransaction(normalizedResponse);
+      return normalizedResponse;
+    } catch (error: any) {
+      // Si el backend respondió con 4xx (datos inválidos / pago rechazado), devolver rechazo real
+      if (error?.response && error.response.status >= 400 && error.response.status < 500) {
+        const backendData = error.response.data as BackendPaymentResponse | undefined;
+        const rejectedResponse: PaymentTransactionResponse = {
+          transactionId: backendData?.transactionId || `TXN-ERR-${Date.now().toString(36).toUpperCase()}`,
+          orderId: request.orderId,
+          status: 'rejected',
+          statusDetail:
+            backendData?.statusDetail ||
+            backendData?.message ||
+            'El pago no pudo ser procesado. Verifica los datos ingresados.',
+          gateway: request.gateway,
+          amount: request.amount,
+          currency: request.currency,
+          createdAt: new Date().toISOString(),
+          installments: request.card?.installments || 1,
+          lastFourDigits: cleanCard.slice(-4) || undefined,
+        };
+        await this.saveTransaction(rejectedResponse);
+        return rejectedResponse;
+      }
+
+      // Error de red o 5xx: no ocultar con simulación local
+      const serverMessage = error?.response?.data?.message;
+      throw new Error(
+        serverMessage ||
+          'No se pudo conectar con el servidor de pagos. Verifica que el backend esté disponible e intenta nuevamente.',
+      );
+    }
   },
 
   /**

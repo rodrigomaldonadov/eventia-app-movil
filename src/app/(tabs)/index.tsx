@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
-import { FlatList, Pressable, RefreshControl, StyleSheet, TextInput, View } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from 'expo-router';
 
@@ -11,7 +11,7 @@ import { ThemedView } from '@/components/themed-view';
 import { useTheme } from '@/hooks/use-theme';
 import { MaxContentWidth, Spacing, Eventia } from '@/constants/theme';
 import { useEventiaTheme } from '@/hooks/use-eventia-theme';
-import { EVENT_CATEGORIES, EVENTS, matchCategory } from '@/data/events';
+import { EVENT_CATEGORIES, matchCategory } from '@/data/events';
 import { eventService } from '@/services/eventService';
 import type { EventItem } from '@/types/event.types';
 
@@ -26,7 +26,9 @@ const FILTERS: readonly CategoryFilter[] = ['Todos', ...EVENT_CATEGORIES];
 export default function HomeCatalogScreen() {
   const theme = useTheme();
   const eventia = useEventiaTheme();
-  const [events, setEvents] = useState<EventItem[]>(EVENTS);
+  const [events, setEvents] = useState<EventItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<CategoryFilter>('Todos');
@@ -34,11 +36,14 @@ export default function HomeCatalogScreen() {
 
   const fetchEvents = useCallback(async () => {
     try {
+      setLoadError(null);
       const data = await eventService.getEvents();
       setEvents(data);
-    } catch (e) {
+    } catch (e: any) {
       console.warn('[HomeCatalog] Error al cargar eventos:', e);
+      setLoadError(e?.message || 'No se pudo conectar con el servidor de eventos.');
     } finally {
+      setLoading(false);
       setRefreshing(false);
     }
   }, []);
@@ -152,9 +157,34 @@ export default function HomeCatalogScreen() {
             )
           }
           ListEmptyComponent={
-            <ThemedText themeColor="textSecondary" style={styles.empty}>
-              No se encontraron eventos. Prueba con otra búsqueda o categoría.
-            </ThemedText>
+            loading ? (
+              <View style={styles.stateBox}>
+                <ActivityIndicator size="small" color={Eventia.primary} />
+                <ThemedText themeColor="textSecondary" style={styles.empty}>
+                  Cargando eventos desde el servidor...
+                </ThemedText>
+              </View>
+            ) : loadError ? (
+              <View style={styles.stateBox}>
+                <ThemedText type="smallBold" style={styles.errorText}>
+                  Error de conexión con el backend
+                </ThemedText>
+                <ThemedText themeColor="textSecondary" style={styles.empty}>
+                  {loadError}
+                </ThemedText>
+                <Pressable
+                  onPress={onRefresh}
+                  style={[styles.retryButton, { backgroundColor: eventia.primaryContainer }]}>
+                  <ThemedText type="smallBold" style={styles.retryButtonText}>
+                    Reintentar
+                  </ThemedText>
+                </Pressable>
+              </View>
+            ) : (
+              <ThemedText themeColor="textSecondary" style={styles.empty}>
+                No se encontraron eventos. Prueba con otra búsqueda o categoría.
+              </ThemedText>
+            )
           }
           renderItem={({ item }) => (
             <View style={styles.cardGap}>
@@ -236,5 +266,23 @@ const styles = StyleSheet.create({
   empty: {
     padding: Spacing.four,
     textAlign: 'center',
+  },
+  stateBox: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: Spacing.four,
+    gap: 8,
+  },
+  errorText: {
+    color: '#EF4444',
+    textAlign: 'center',
+  },
+  retryButton: {
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    borderRadius: 10,
+  },
+  retryButtonText: {
+    color: '#FFFFFF',
   },
 });

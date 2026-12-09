@@ -102,14 +102,11 @@ export default function AdminEventsScreen() {
           'Visibilidad Actualizada',
           `El evento "${event.title}" ahora está ${!isCurrentlyActive ? 'visible en el catálogo' : 'oculto'}.`
         );
-      } catch {
-        // Fallback optimista local
-        setEvents((prev) =>
-          prev.map((e) => (e.id === event.id ? { ...e, active: !isCurrentlyActive } : e))
-        );
+      } catch (err: any) {
         showAlert(
-          'Visibilidad Actualizada',
-          `El evento "${event.title}" ha sido ${!isCurrentlyActive ? 'publicado' : 'ocultado'}.`
+          'Error de conexión',
+          err?.response?.data?.message ||
+            'No se pudo actualizar la visibilidad del evento en el servidor. Verifica tu conexión.',
         );
       }
     });

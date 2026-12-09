@@ -30,14 +30,17 @@ export default function AdminDashboardScreen() {
 
   const [metrics, setMetrics] = useState<DashboardMetrics | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
   const loadData = useCallback(async () => {
     try {
+      setLoadError(null);
       const data = await eventService.getDashboardMetrics();
       setMetrics(data);
-    } catch (e) {
+    } catch (e: any) {
       console.error('[Dashboard Error]:', e);
+      setLoadError(e?.message || 'No se pudo conectar con el servidor para obtener las métricas.');
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -127,8 +130,21 @@ export default function AdminDashboardScreen() {
           </TouchableOpacity>
         </View>
 
-        {loading || !metrics ? (
+        {loading ? (
           <ActivityIndicator size="small" color={Eventia.primary} style={{ marginTop: 24 }} />
+        ) : loadError || !metrics ? (
+          <View style={[styles.sectionCard, { backgroundColor: theme.backgroundElement, alignItems: 'center', paddingVertical: 28 }]}>
+            <Ionicons name="cloud-offline-outline" size={40} color="#EF4444" />
+            <Text style={[styles.sectionTitle, { color: theme.text }]}>Error de conexión</Text>
+            <Text style={[styles.emptyText, { color: theme.textSecondary, textAlign: 'center' }]}>
+              {loadError || 'No se pudieron cargar las métricas del panel administrativo.'}
+            </Text>
+            <TouchableOpacity
+              style={[styles.primaryBtn, { backgroundColor: Eventia.primary }]}
+              onPress={onRefresh}>
+              <Text style={styles.primaryBtnText}>Reintentar</Text>
+            </TouchableOpacity>
+          </View>
         ) : (
           (() => {
             const sales = metrics.salesByCategory ?? { general: 0, vip: 0, vipPlus: 0 };
