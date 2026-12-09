@@ -20,6 +20,8 @@ export interface EventStockMetric {
   currentAvailableStock: number;
   ticketsSold: number;
   percentSold: number;
+  /** Ingresos reales del evento calculados por el backend. */
+  revenue?: number;
 }
 
 export interface DashboardMetrics {

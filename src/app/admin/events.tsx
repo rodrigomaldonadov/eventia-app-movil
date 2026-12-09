@@ -24,6 +24,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/hooks/use-auth';
 import { MaxContentWidth, Spacing, Eventia } from '@/constants/theme';
 import { eventService } from '@/services/eventService';
+import { exportAdminReport } from '@/services/adminExportService';
 import type { EventItem } from '@/types/event.types';
 import { formatPricePEN, formatShortDate } from '@/data/events';
 
@@ -36,6 +37,7 @@ export default function AdminEventsScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [search, setSearch] = useState('');
+  const [exporting, setExporting] = useState(false);
 
   // Estado para el modal de Detalle de Evento (Solo Lectura)
   const [selectedEvent, setSelectedEvent] = useState<EventItem | null>(null);
@@ -62,6 +64,28 @@ export default function AdminEventsScreen() {
   const onRefresh = () => {
     setRefreshing(true);
     loadEvents();
+  };
+
+  const handleExport = async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const result = await exportAdminReport();
+      if (result.fallback) {
+        showAlert(
+          'Reporte exportado en CSV',
+          result.message ?? 'El Excel no estuvo disponible, pero el reporte se exportó en CSV.',
+        );
+      }
+    } catch (error: any) {
+      console.error('[AdminExport Error]:', error);
+      showAlert(
+        'No se pudo exportar',
+        error?.message || 'No se pudo generar el reporte administrativo.',
+      );
+    } finally {
+      setExporting(false);
+    }
   };
 
   const showAlert = (title: string, message: string) => {
@@ -238,6 +262,29 @@ export default function AdminEventsScreen() {
           onPress={() => router.push('/admin/event-form' as never)}>
           <Ionicons name="add" size={20} color="#FFFFFF" />
           <Text style={styles.createBannerText}>Publicar Nuevo Evento</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={[styles.exportReportBtn, { opacity: exporting ? 0.75 : 1 }]}
+          activeOpacity={0.85}
+          onPress={handleExport}
+          disabled={exporting}>
+          {exporting ? (
+            <ActivityIndicator size="small" color="#10B981" />
+          ) : (
+            <Ionicons name="download-outline" size={19} color="#10B981" />
+          )}
+          <View style={styles.exportReportTextWrap}>
+            <Text style={styles.exportReportTitle}>
+              {exporting ? 'Generando reporte...' : 'Exportar métricas y eventos'}
+            </Text>
+            <Text style={styles.exportReportSubtitle}>
+              Excel .xlsx generado con los datos reales del backend
+            </Text>
+          </View>
+          {!exporting && (
+            <Ionicons name="share-outline" size={17} color="#10B981" />
+          )}
         </TouchableOpacity>
 
         {loading ? (
@@ -709,6 +756,26 @@ const styles = StyleSheet.create({
     elevation: 4,
   },
   createBannerText: { color: '#FFFFFF', fontWeight: '800', fontSize: 14 },
+  exportReportBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderRadius: 14,
+    marginBottom: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(16, 185, 129, 0.35)',
+    backgroundColor: 'rgba(16, 185, 129, 0.10)',
+  },
+  exportReportTextWrap: { flex: 1 },
+  exportReportTitle: { color: '#10B981', fontSize: 13, fontWeight: '800' },
+  exportReportSubtitle: {
+    color: '#94A3B8',
+    fontSize: 10,
+    fontWeight: '600',
+    marginTop: 2,
+  },
   listContent: { paddingBottom: 32, gap: 14 },
   eventCard: {
     padding: 14,

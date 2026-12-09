@@ -1,9 +1,10 @@
 import React, { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
+  Platform,
   RefreshControl,
   ScrollView,
-  Share,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -19,6 +20,7 @@ import { useAuth } from '@/hooks/use-auth';
 import { useEventiaTheme } from '@/hooks/use-eventia-theme';
 import { MaxContentWidth, Spacing, Eventia } from '@/constants/theme';
 import { eventService } from '@/services/eventService';
+import { exportAdminReport } from '@/services/adminExportService';
 import type { DashboardMetrics } from '@/services/eventStorage';
 import { formatPricePEN } from '@/data/events';
 
@@ -32,6 +34,7 @@ export default function AdminDashboardScreen() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
   const loadData = useCallback(async () => {
     try {
@@ -56,6 +59,36 @@ export default function AdminDashboardScreen() {
   const onRefresh = () => {
     setRefreshing(true);
     loadData();
+  };
+
+  const showAlert = (title: string, message: string) => {
+    if (Platform.OS === 'web') {
+      window.alert(`${title}\n\n${message}`);
+    } else {
+      Alert.alert(title, message);
+    }
+  };
+
+  const handleExport = async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const result = await exportAdminReport({ metrics });
+      if (result.fallback) {
+        showAlert(
+          'Reporte exportado en CSV',
+          result.message ?? 'El Excel no estuvo disponible, pero el reporte se exportó en CSV.',
+        );
+      }
+    } catch (error: any) {
+      console.error('[AdminExport Error]:', error);
+      showAlert(
+        'No se pudo exportar',
+        error?.message || 'No se pudo generar el reporte administrativo.',
+      );
+    } finally {
+      setExporting(false);
+    }
   };
 
   if (authLoading) {
@@ -110,6 +143,30 @@ export default function AdminDashboardScreen() {
             <Text style={[styles.headerTitle, { color: theme.text }]}>Dashboard de Ventas</Text>
           </View>
         </View>
+
+        {/* Exportación del reporte real del panel */}
+        <TouchableOpacity
+          style={[styles.exportBtn, { opacity: exporting ? 0.75 : 1 }]}
+          onPress={handleExport}
+          disabled={exporting}
+          activeOpacity={0.85}>
+          {exporting ? (
+            <ActivityIndicator size="small" color="#FFFFFF" />
+          ) : (
+            <Ionicons name="download-outline" size={22} color="#FFFFFF" />
+          )}
+          <View style={styles.exportTextWrap}>
+            <Text style={styles.exportTitle}>
+              {exporting ? 'Generando reporte...' : 'Exportar reporte Excel'}
+            </Text>
+            <Text style={styles.exportSubtitle}>
+              Métricas y eventos reales • .xlsx con fallback a CSV
+            </Text>
+          </View>
+          {!exporting && (
+            <Ionicons name="share-outline" size={19} color="rgba(255,255,255,0.85)" />
+          )}
+        </TouchableOpacity>
 
         {/* Accesos rápidos de navegación Admin */}
         <View style={styles.quickNavRow}>
@@ -335,6 +392,9 @@ export default function AdminDashboardScreen() {
                               {sm.percentSold}% Ocupación
                             </Text>
                           </View>
+                          <Text style={[styles.stockRevenueText, { color: '#10B981' }]}>
+                            Ingresos reales: {formatPricePEN(sm.revenue ?? 0)}
+                          </Text>
                         </View>
                       );
                     })
@@ -375,6 +435,28 @@ const styles = StyleSheet.create({
   headerRow: { marginTop: 4, marginBottom: 4 },
   headerSubtitle: { fontSize: 12, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 0.6 },
   headerTitle: { fontSize: 22, fontWeight: '800', letterSpacing: -0.4, marginTop: 2 },
+  exportBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    borderRadius: 16,
+    backgroundColor: '#10B981',
+    shadowColor: '#10B981',
+    shadowOffset: { width: 0, height: 5 },
+    shadowOpacity: 0.25,
+    shadowRadius: 9,
+    elevation: 4,
+  },
+  exportTextWrap: { flex: 1 },
+  exportTitle: { color: '#FFFFFF', fontSize: 14, fontWeight: '800' },
+  exportSubtitle: {
+    color: 'rgba(255,255,255,0.82)',
+    fontSize: 10,
+    fontWeight: '600',
+    marginTop: 2,
+  },
   quickNavRow: { flexDirection: 'row', gap: 10 },
   quickNavCard: {
     flex: 1,
@@ -498,5 +580,6 @@ const styles = StyleSheet.create({
   progressBarFill: { height: '100%', borderRadius: 4 },
   stockFooter: { flexDirection: 'row', justifyContent: 'space-between' },
   stockFootText: { fontSize: 10, fontWeight: '600' },
+  stockRevenueText: { fontSize: 10, fontWeight: '800' },
 });
 
