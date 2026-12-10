@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import {
-  Alert,
+  ActivityIndicator,
   Image,
   Share,
   StyleSheet,
@@ -11,6 +11,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { Eventia } from '@/constants/theme';
 import type { Order } from '../types/order.types';
+import { useReceiptDownload } from '../hooks/use-receipt-download';
 import { TicketQrModal } from './TicketQrModal';
 
 interface HeroTicketPassProps {
@@ -19,6 +20,8 @@ interface HeroTicketPassProps {
 
 export const HeroTicketPass: React.FC<HeroTicketPassProps> = ({ order }) => {
   const [isQrModalOpen, setIsQrModalOpen] = useState(false);
+  const { downloadReceipt, isDownloading } = useReceiptDownload();
+  const downloadingReceipt = isDownloading(order.id);
 
   const handleShare = async () => {
     try {
@@ -29,14 +32,6 @@ export const HeroTicketPass: React.FC<HeroTicketPassProps> = ({ order }) => {
     } catch {
       // Ignorar si cancela
     }
-  };
-
-  const handleDownload = () => {
-    Alert.alert(
-      'Descargar Comprobante',
-      `El comprobante digital y boletos de la orden #${order.orderNumber} han sido generados en PDF. Puedes guardarlo en tu galería o archivos.`,
-      [{ text: 'Aceptar' }],
-    );
   };
 
   return (
@@ -149,12 +144,23 @@ export const HeroTicketPass: React.FC<HeroTicketPassProps> = ({ order }) => {
 
           <TouchableOpacity
             activeOpacity={0.8}
-            onPress={handleDownload}
-            style={styles.primaryActionBtn}>
-            <Ionicons name="download-outline" size={16} color="#FFFFFF" />
-            <Text style={styles.primaryActionText}>Descargar PDF</Text>
+            onPress={() => downloadReceipt(order)}
+            disabled={downloadingReceipt}
+            style={[styles.primaryActionBtn, downloadingReceipt && styles.actionDisabled]}>
+            {downloadingReceipt ? (
+              <ActivityIndicator size="small" color="#FFFFFF" />
+            ) : (
+              <Ionicons name="download-outline" size={16} color="#FFFFFF" />
+            )}
+            <Text style={styles.primaryActionText}>
+              {downloadingReceipt ? 'Generando...' : 'Descargar boleta'}
+            </Text>
           </TouchableOpacity>
         </View>
+
+        <Text style={styles.receiptDisclaimer}>
+          Comprobante interno de Eventia. No es una boleta electrónica SUNAT.
+        </Text>
       </View>
 
       {/* Modal QR Completo */}
@@ -162,8 +168,10 @@ export const HeroTicketPass: React.FC<HeroTicketPassProps> = ({ order }) => {
         visible={isQrModalOpen}
         orderNumber={order.orderNumber}
         eventTitle={order.eventTitle}
-        buyerName={order.buyerName}
+        buyerName={order.buyerName || 'Cliente'}
         qrCode={order.qrCode}
+        onDownloadReceipt={() => downloadReceipt(order)}
+        isDownloadingReceipt={downloadingReceipt}
         onClose={() => setIsQrModalOpen(false)}
       />
     </View>
@@ -424,5 +432,14 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 12,
     fontWeight: '700',
+  },
+  actionDisabled: {
+    opacity: 0.6,
+  },
+  receiptDisclaimer: {
+    fontSize: 9.5,
+    color: '#64748B',
+    textAlign: 'center',
+    lineHeight: 13,
   },
 });

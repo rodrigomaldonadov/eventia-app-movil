@@ -17,6 +17,8 @@ interface TicketQrModalProps {
   eventTitle: string;
   buyerName: string;
   qrCode: string;
+  onDownloadReceipt?: () => void;
+  isDownloadingReceipt?: boolean;
   onClose: () => void;
 }
 
@@ -26,6 +28,8 @@ export const TicketQrModal: React.FC<TicketQrModalProps> = ({
   eventTitle,
   buyerName,
   qrCode,
+  onDownloadReceipt,
+  isDownloadingReceipt = false,
   onClose,
 }) => {
   const [imageLoading, setImageLoading] = useState(true);
@@ -141,6 +145,30 @@ export const TicketQrModal: React.FC<TicketQrModalProps> = ({
           <Text style={styles.instruction}>
             Presenta esta pantalla directamente en los torniquetes o escáneres del recinto.
           </Text>
+
+          {onDownloadReceipt ? (
+            <>
+              <TouchableOpacity
+                activeOpacity={0.85}
+                onPress={onDownloadReceipt}
+                disabled={isDownloadingReceipt}
+                accessibilityRole="button"
+                accessibilityLabel={`Descargar boleta PDF de la orden ${orderNumber}`}
+                style={[styles.receiptBtn, isDownloadingReceipt && styles.receiptBtnDisabled]}>
+                {isDownloadingReceipt ? (
+                  <ActivityIndicator size="small" color="#818CF8" />
+                ) : (
+                  <Ionicons name="download-outline" size={16} color="#818CF8" />
+                )}
+                <Text style={styles.receiptBtnText}>
+                  {isDownloadingReceipt ? 'Generando boleta...' : 'Descargar boleta'}
+                </Text>
+              </TouchableOpacity>
+              <Text style={styles.receiptHint}>
+                Comprobante interno, no válido como boleta SUNAT.
+              </Text>
+            </>
+          ) : null}
 
           <TouchableOpacity activeOpacity={0.8} onPress={onClose} style={styles.doneBtn}>
             <Text style={styles.doneBtnText}>Cerrar Escáner</Text>
@@ -325,6 +353,31 @@ const styles = StyleSheet.create({
     color: '#94A3B8',
     textAlign: 'center',
     lineHeight: 15,
+  },
+  receiptBtn: {
+    width: '100%',
+    paddingVertical: 11,
+    borderRadius: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(99, 102, 241, 0.15)',
+    borderWidth: 1,
+    borderColor: 'rgba(99, 102, 241, 0.35)',
+  },
+  receiptBtnDisabled: {
+    opacity: 0.6,
+  },
+  receiptBtnText: {
+    color: '#A5B4FC',
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  receiptHint: {
+    fontSize: 9,
+    color: '#64748B',
+    textAlign: 'center',
   },
   doneBtn: {
     width: '100%',

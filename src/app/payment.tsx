@@ -23,6 +23,7 @@ import { PaymentProcessingModal } from '@/features/payments/components/PaymentPr
 import { paymentService } from '@/features/payments/services/paymentService';
 import { orderService } from '@/features/orders/services/orderService';
 import { eventService } from '@/services/eventService';
+import { findUserByEmail } from '@/services/user-storage';
 import { usePurchaseNotification } from '@/features/notifications/PurchaseNotificationContext';
 import type {
   PaymentGatewayType,
@@ -112,6 +113,11 @@ export default function PaymentScreen() {
     setIsProcessing(true);
     setTransactionResult(null);
 
+    // Documento real del perfil (registro local) para que la orden y la boleta
+    // no muestren un DNI de prueba compartido entre compradores.
+    const storedBuyer = await findUserByEmail(user?.email || '');
+    const buyerDocument = (storedBuyer?.documentNumber || '').trim();
+
     const request: PaymentTransactionRequest = {
       orderId: `ORD-${Date.now().toString(36).toUpperCase()}`,
       amount: total,
@@ -122,7 +128,7 @@ export default function PaymentScreen() {
         fullName: cardHolder,
         email: user?.email || 'comprador@eventia.io',
         documentType: 'DNI',
-        documentNumber: '41890321',
+        documentNumber: buyerDocument || '00000000',
       },
       card: {
         cardNumber,
@@ -146,7 +152,7 @@ export default function PaymentScreen() {
           total,
           buyerName: cardHolder,
           buyerEmail: user?.email || 'comprador@eventia.io',
-          buyerDocument: '41890321',
+          buyerDocument: buyerDocument || undefined,
           paymentMethod: `Culqi (${request.card?.brand?.toUpperCase() || 'Tarjeta'})`,
           transactionId: res.transactionId,
           authorizationCode: res.authorizationCode,

@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import {
-  Alert,
-  Image,
+  ActivityIndicator,
   Share,
   StyleSheet,
   Text,
@@ -12,6 +11,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Eventia } from '@/constants/theme';
 import { formatPricePEN } from '@/data/events';
 import type { Order } from '../types/order.types';
+import { useReceiptDownload } from '../hooks/use-receipt-download';
 import { TicketQrModal } from './TicketQrModal';
 
 interface PurchasedOrderCardProps {
@@ -26,6 +26,8 @@ export const PurchasedOrderCard: React.FC<PurchasedOrderCardProps> = ({
   onToggle,
 }) => {
   const [isQrModalOpen, setIsQrModalOpen] = useState(false);
+  const { downloadReceipt, isDownloading } = useReceiptDownload();
+  const downloadingReceipt = isDownloading(order.id);
 
   const handleShare = async () => {
     try {
@@ -36,14 +38,6 @@ export const PurchasedOrderCard: React.FC<PurchasedOrderCardProps> = ({
     } catch {
       // Ignorar si cancela
     }
-  };
-
-  const handleDownload = () => {
-    Alert.alert(
-      'Comprobante Digital',
-      `El comprobante y pase digital para la orden #${order.orderNumber} están listos y validados en el sistema.`,
-      [{ text: 'Aceptar' }]
-    );
   };
 
   // Formato de fecha para badge
@@ -119,18 +113,38 @@ export const PurchasedOrderCard: React.FC<PurchasedOrderCardProps> = ({
 
       {/* Resumen inferior cuando está colapsado */}
       {!isExpanded && (
-        <TouchableOpacity
-          activeOpacity={0.8}
-          onPress={onToggle}
-          style={styles.collapsedFooter}>
-          <View style={styles.collapsedFooterLeft}>
+        <View style={styles.collapsedFooter}>
+          <TouchableOpacity
+            activeOpacity={0.8}
+            onPress={onToggle}
+            style={styles.collapsedFooterLeft}>
             <Ionicons name="ticket-outline" size={14} color={Eventia.primary} />
             <Text style={styles.collapsedTicketsText}>
               {order.totalTickets} {order.totalTickets === 1 ? 'entrada' : 'entradas'} • {formatPricePEN(order.total)}
             </Text>
+          </TouchableOpacity>
+
+          <View style={styles.collapsedActions}>
+            <TouchableOpacity
+              activeOpacity={0.8}
+              onPress={() => downloadReceipt(order)}
+              disabled={downloadingReceipt}
+              accessibilityRole="button"
+              accessibilityLabel={`Descargar boleta PDF de la orden ${order.orderNumber}`}
+              style={[styles.collapsedDownloadBtn, downloadingReceipt && styles.actionDisabled]}>
+              {downloadingReceipt ? (
+                <ActivityIndicator size="small" color="#A5B4FC" />
+              ) : (
+                <Ionicons name="download-outline" size={14} color="#A5B4FC" />
+              )}
+              <Text style={styles.collapsedDownloadText}>PDF</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity activeOpacity={0.8} onPress={onToggle} hitSlop={8}>
+              <Ionicons name="chevron-down" size={16} color="#94A3B8" />
+            </TouchableOpacity>
           </View>
-          <Text style={styles.tapToExpandText}>Toca para ver detalle y QR ▾</Text>
-        </TouchableOpacity>
+        </View>
       )}
 
       {/* SECCIÓN EXPANDIDA: Detalle completo de entradas y QR */}
@@ -185,12 +199,48 @@ export const PurchasedOrderCard: React.FC<PurchasedOrderCardProps> = ({
             </View>
             <View style={styles.infoCol}>
               <Text style={styles.infoLabel}>MÉTODO</Text>
-              <Text style={styles.infoValue} numberOfLines={1}>{order.paymentMethod || 'Culqi'}</Text>
+              <Text style={styles.infoValue} numberOfLines={1}>{order.paymentMethod || 'No especificado'}</Text>
             </View>
             <View style={styles.infoCol}>
               <Text style={styles.infoLabel}>TOTAL PAGADO</Text>
               <Text style={[styles.infoValue, { color: '#818CF8' }]}>{formatPricePEN(order.total)}</Text>
             </View>
+          </View>
+
+          {/* Boleta de compra en PDF */}
+          <View style={styles.receiptCard}>
+            <View style={styles.receiptHeader}>
+              <View style={styles.receiptIconBox}>
+                <Ionicons name="document-text-outline" size={18} color="#A5B4FC" />
+              </View>
+              <View style={styles.receiptHeaderText}>
+                <Text style={styles.receiptTitle}>Boleta de compra</Text>
+                <Text style={styles.receiptSubtitle}>
+                  PDF con comprador, evento, entradas, pago y código QR
+                </Text>
+              </View>
+            </View>
+
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={() => downloadReceipt(order)}
+              disabled={downloadingReceipt}
+              accessibilityRole="button"
+              accessibilityLabel={`Descargar boleta PDF de la orden ${order.orderNumber}`}
+              style={[styles.receiptButton, downloadingReceipt && styles.actionDisabled]}>
+              {downloadingReceipt ? (
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              ) : (
+                <Ionicons name="download-outline" size={17} color="#FFFFFF" />
+              )}
+              <Text style={styles.receiptButtonText}>
+                {downloadingReceipt ? 'Generando PDF...' : 'Descargar boleta'}
+              </Text>
+            </TouchableOpacity>
+
+            <Text style={styles.receiptDisclaimer}>
+              Comprobante interno de Eventia. No es una boleta electrónica SUNAT.
+            </Text>
           </View>
 
           {/* Pase de Acceso con Código QR */}
@@ -236,6 +286,8 @@ export const PurchasedOrderCard: React.FC<PurchasedOrderCardProps> = ({
         eventTitle={order.eventTitle}
         buyerName={order.buyerName || 'Cliente'}
         qrCode={order.qrCode}
+        onDownloadReceipt={() => downloadReceipt(order)}
+        isDownloadingReceipt={downloadingReceipt}
         onClose={() => setIsQrModalOpen(false)}
       />
     </View>
@@ -363,10 +415,30 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: '#E2E8F0',
   },
-  tapToExpandText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#818CF8',
+  collapsedActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  collapsedDownloadBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: 8,
+    backgroundColor: '#262930',
+    borderWidth: 1,
+    borderColor: '#3A3D44',
+  },
+  collapsedDownloadText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#A5B4FC',
+    letterSpacing: 0.3,
+  },
+  actionDisabled: {
+    opacity: 0.6,
   },
   expandedContent: {
     backgroundColor: '#161719',
@@ -477,6 +549,63 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
     color: '#FFFFFF',
+  },
+  receiptCard: {
+    marginHorizontal: 16,
+    marginTop: 16,
+    backgroundColor: '#1E2024',
+    borderRadius: 14,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: '#2E3135',
+    gap: 10,
+  },
+  receiptHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  receiptIconBox: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: '#312E81',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  receiptHeaderText: {
+    flex: 1,
+    gap: 2,
+  },
+  receiptTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  receiptSubtitle: {
+    fontSize: 11,
+    color: '#94A3B8',
+    lineHeight: 15,
+  },
+  receiptButton: {
+    backgroundColor: '#4F46E5',
+    borderRadius: 10,
+    paddingVertical: 11,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  receiptButtonText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  receiptDisclaimer: {
+    fontSize: 10,
+    color: '#94A3B8',
+    lineHeight: 14,
+    textAlign: 'center',
   },
   qrCard: {
     marginHorizontal: 16,
